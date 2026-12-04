@@ -8,6 +8,7 @@ import { findByCodeLazy, findByPropsLazy, onceReady } from "@vencord/types/webpa
 import { FluxDispatcher, StreamerModeStore } from "@vencord/types/webpack/common";
 import type { DetectedGame, RpcClient } from "discord-rpc";
 import { IpcCommands } from "shared/IpcEvents";
+import { createStreamerModeArbiter } from "shared/utils/streamerModeArbiter";
 
 import { onIpcCommand } from "./ipcCommands";
 
@@ -32,7 +33,7 @@ const listeners = {} as Record<TransportEvent, (...args: any[]) => void>;
 const connections = new Map<string, Connection>();
 const games = new Map<string, DetectedGame>();
 
-let userDisabledStreamerMode = false;
+const streamerMode = createStreamerModeArbiter();
 let observedGamesCallback: ((games: unknown[]) => void) | undefined;
 
 // Replaces the native process observer that feeds RunningGameStore, see patches/gameDetection.ts
@@ -111,16 +112,13 @@ function reportGames() {
 function updateStreamerMode(running: boolean) {
     if (!StreamerModeStore.autoToggle) return;
 
-    if (!running) {
-        userDisabledStreamerMode = false;
-    } else if (userDisabledStreamerMode) {
-        return;
-    }
+    const value = streamerMode.onStreamingApp(running);
+    if (value === null) return;
 
     FluxDispatcher.dispatch({
         type: "STREAMER_MODE_UPDATE",
         key: "enabled",
-        value: running,
+        value,
         isAuto: true
     });
 }
@@ -172,11 +170,7 @@ onIpcCommand(IpcCommands.RPC_RESET, () => {
 });
 
 onceReady.then(() => {
-    FluxDispatcher.subscribe("STREAMER_MODE_UPDATE", e => {
-        if (!e.isAuto && !e.value) {
-            userDisabledStreamerMode = true;
-        }
-    });
+    FluxDispatcher.subscribe("STREAMER_MODE_UPDATE", e => streamerMode.onUpdate(e));
 
     RPCServer.registerTransport({
         on(event: TransportEvent, listener: (...args: any[]) => void) {
