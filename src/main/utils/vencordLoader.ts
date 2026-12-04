@@ -5,10 +5,10 @@
  */
 
 import { mkdirSync } from "fs";
-import { rename, stat, writeFile } from "fs/promises";
-import { join } from "path";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "fs/promises";
+import { basename, join } from "path";
 
-import { VENCORD_FILES_DIR } from "main/vencordFilesDir";
+import { IS_CUSTOM_VENCORD_DIR, VENCORD_FILES_DIR } from "main/vencordFilesDir";
 
 import { USER_AGENT } from "../constants";
 import { downloadFile, fetchie } from "./http";
@@ -32,13 +32,30 @@ function isVencordAsset(asset: unknown): asset is ReleaseAsset {
     const { name, browser_download_url } = asset;
     return (
         typeof name === "string" &&
+        !/[\\/]/.test(name) &&
         typeof browser_download_url === "string" &&
         browser_download_url.length > 0 &&
         FILES_TO_DOWNLOAD.some(file => name.startsWith(file))
     );
 }
 
-let activeDownload: Promise<void> | undefined;
+const currentRelease = join(VENCORD_FILES_DIR, "current");
+let activeDownload: Promise<string> | undefined;
+
+export async function getInstalledVencordDir() {
+    if (IS_CUSTOM_VENCORD_DIR) return VENCORD_FILES_DIR;
+
+    try {
+        const release = await readFile(currentRelease, "utf8");
+        if (!/^release-[a-zA-Z0-9]+$/.test(release)) throw new Error("Invalid Vencord release pointer");
+        return join(VENCORD_FILES_DIR, release);
+    } catch (error) {
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+            return VENCORD_FILES_DIR;
+        }
+        throw error;
+    }
+}
 
 export function downloadVencordFiles() {
     return (activeDownload ??= installVencord().finally(() => {
@@ -68,24 +85,40 @@ async function installVencord() {
     const files = release.assets.filter(isVencordAsset);
     const missing = FILES_TO_DOWNLOAD.filter(name => !files.some(asset => asset.name === name));
     if (missing.length) throw new Error(`Vencord release is missing required files: ${missing.join(", ")}`);
+    if (new Set(files.map(asset => asset.name)).size !== files.length)
+        throw new Error("Duplicate Vencord release asset");
 
     mkdirSync(VENCORD_FILES_DIR, { recursive: true });
 
-    // Stage downloads before replacing any files in the current install.
-    await finishFileOperations(
-        files.map(({ name, browser_download_url }) =>
-            downloadFile(
-                browser_download_url,
-                join(VENCORD_FILES_DIR, name + ".tmp"),
-                {},
-                { retryOnNetworkError: true }
-            )
-        )
-    );
+    if (!IS_CUSTOM_VENCORD_DIR) {
+        const dir = await mkdtemp(join(VENCORD_FILES_DIR, "release-"));
+        try {
+            await downloadAssets(files, dir, "");
+            await writeFile(join(dir, "package.json"), "{}");
+            const pointer = join(dir, "current.tmp");
+            await writeFile(pointer, basename(dir));
+            await rename(pointer, currentRelease);
+            return dir;
+        } catch (error) {
+            await rm(dir, { force: true, recursive: true }).catch(console.error);
+            throw error;
+        }
+    }
+
+    await downloadAssets(files, VENCORD_FILES_DIR, ".tmp");
     await finishFileOperations(
         files.map(({ name }) => rename(join(VENCORD_FILES_DIR, name + ".tmp"), join(VENCORD_FILES_DIR, name)))
     );
     await writeFile(join(VENCORD_FILES_DIR, "package.json"), "{}");
+    return VENCORD_FILES_DIR;
+}
+
+async function downloadAssets(files: ReleaseAsset[], dir: string, suffix: string) {
+    await finishFileOperations(
+        files.map(({ name, browser_download_url }) =>
+            downloadFile(browser_download_url, join(dir, name + suffix), {}, { retryOnNetworkError: true })
+        )
+    );
 }
 
 async function finishFileOperations(operations: Promise<void>[]) {
