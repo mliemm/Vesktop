@@ -141,6 +141,7 @@
             "extendInfo": {
                 "NSMicrophoneUsageDescription": "This app needs access to the microphone",
                 "NSCameraUsageDescription": "This app needs access to the camera",
+                "NSAudioCaptureUsageDescription": "This app needs access to audio capture",
                 "com.apple.security.device.audio-input": true,
                 "com.apple.security.device.camera": true,
                 "CFBundleIconName": "Icon"
