@@ -10,4 +10,6 @@ import { SESSION_DATA_DIR } from "./constants";
 import { State } from "./settings";
 
 // this is in a separate file to avoid circular dependencies
-export const VENCORD_FILES_DIR = State.store.vencordDir || join(SESSION_DATA_DIR, "vencordFiles");
+const customVencordDir = State.store.vencordDir;
+export const IS_CUSTOM_VENCORD_DIR = Boolean(customVencordDir);
+export const VENCORD_FILES_DIR = customVencordDir || join(SESSION_DATA_DIR, "vencordFiles");
