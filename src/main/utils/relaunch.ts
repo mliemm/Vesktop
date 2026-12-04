@@ -7,6 +7,7 @@
 import { app } from "electron";
 
 import { isDeckGameMode, showGamePage } from "./steamOS";
+import { downloadVencordFiles } from "./vencordLoader";
 
 export async function relaunch() {
     if (isDeckGameMode) {
@@ -23,4 +24,14 @@ export async function relaunch() {
     }
 
     app.quit();
+}
+
+let activeRepair: Promise<void> | undefined;
+
+export function relaunchAfterRepair() {
+    return (activeRepair ??= downloadVencordFiles()
+        .then(relaunch)
+        .finally(() => {
+            activeRepair = undefined;
+        }));
 }

@@ -37,7 +37,7 @@ import { destroyTray, initTray } from "./tray";
 import { clearData } from "./utils/clearData";
 import { isDiscordUrl } from "./utils/isDiscordUrl";
 import { handleExternalUrl, makeLinksOpenExternally } from "./utils/makeLinksOpenExternally";
-import { relaunch } from "./utils/relaunch";
+import { relaunch, relaunchAfterRepair } from "./utils/relaunch";
 import { showWindow } from "./utils/showWindow";
 import { applyDeckKeyboardFix, askToApplySteamLayout, isDeckGameMode } from "./utils/steamOS";
 import { downloadVencordFiles, isValidVencordInstall } from "./utils/vencordLoader";
@@ -88,10 +88,7 @@ function initMenuBar(win: BrowserWindow) {
         },
         {
             label: "Force Update Vencord",
-            async click() {
-                await downloadVencordFiles();
-                relaunch();
-            },
+            click: relaunchAfterRepair,
             toolTip: "Vesktop will automatically restart after this operation"
         },
         {
@@ -535,7 +532,7 @@ export async function showStartupError(error: unknown) {
 
     if (response === StartupErrorChoice.Repair) {
         updateSplashMessage("Repairing Vencord...");
-        downloadVencordFiles().then(relaunch, showStartupError);
+        relaunchAfterRepair().catch(showStartupError);
     }
 }
 
