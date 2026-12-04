@@ -19,21 +19,45 @@ import {
     Text
 } from "@vencord/types/components";
 import { classNameFactory, identity } from "@vencord/types/utils";
-import { Modal, openModal, React, Select, useEffect, useState } from "@vencord/types/webpack/common";
+import { FluxDispatcher, Modal, openModal, React, Select, useEffect, useState } from "@vencord/types/webpack/common";
 import { SettingsComponent } from "renderer/components/settings/Settings";
 import { onIpcCommand } from "renderer/ipcCommands";
+import { VesktopLogger } from "renderer/logger";
 import { reactiveValue } from "renderer/reactiveState";
-import { useSettings } from "renderer/settings";
+import { Settings, useSettings } from "renderer/settings";
 import { isLinux } from "renderer/utils";
 import { IpcCommands } from "shared/IpcEvents";
-import { ACTION_DESCRIPTIONS, KeyBind, KeybindStatus } from "shared/utils/keybind";
+import {
+    ACTION_DESCRIPTIONS,
+    hasGlobalPushToTalk as isPushToTalkReady,
+    KeyBind,
+    KeybindStatus
+} from "shared/utils/keybind";
 
 import { keysToDisplay, loadKeyboardLayout, recordKeybind } from "./recordKeybind";
 
 const cl = classNameFactory("vcd-shortcuts-");
 
+export const KEYBINDS_STATUS_CHANGED = "VESKTOP_KEYBINDS_STATUS_CHANGED";
+
 const keybindStatus = reactiveValue<KeybindStatus | null>(null);
-onIpcCommand(IpcCommands.KEYBINDS_STATUS, (status: KeybindStatus) => (keybindStatus.value = status));
+
+function updateKeybindStatus(status: KeybindStatus) {
+    keybindStatus.value = status;
+    void FluxDispatcher?.dispatch({ type: KEYBINDS_STATUS_CHANGED });
+}
+
+onIpcCommand(IpcCommands.KEYBINDS_STATUS, updateKeybindStatus);
+VesktopNative.keybinds
+    .getStatus()
+    .then(status => {
+        if (!keybindStatus.value) updateKeybindStatus(status);
+    })
+    .catch(error => VesktopLogger.error("Failed to get global keybind status", error));
+
+export function hasGlobalPushToTalk() {
+    return isPushToTalkReady(keybindStatus.value, Settings.store.keyBinds);
+}
 
 const ACTION_OPTIONS = [
     { label: "Unassigned", value: "unassigned" },
@@ -304,10 +328,6 @@ function ExternalTriggers() {
 
 function KeybindSettings() {
     const status = keybindStatus.use();
-
-    useEffect(() => {
-        VesktopNative.keybinds.getStatus().then(s => (keybindStatus.value = s));
-    }, []);
 
     if (!status) return null;
 

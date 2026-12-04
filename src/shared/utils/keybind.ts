@@ -106,3 +106,17 @@ export interface KeybindStatus {
     portalConfigurable?: boolean;
     portalShortcuts?: PortalShortcut[];
 }
+
+export function hasGlobalPushToTalk(status: KeybindStatus | null, keybinds: KeyBind[] = []) {
+    if (!status || status.needsPermission || status.error) return false;
+
+    const isPushToTalk = (action: string) => action === "pushToTalk" || action === "pushToTalkPriority";
+    if (status.backend === "portal") {
+        return (
+            status.portalState === "ready" &&
+            !!status.portalShortcuts?.some(shortcut => shortcut.trigger && isPushToTalk(shortcut.id))
+        );
+    }
+
+    return keybinds.some(bind => bind.enabled && bind.keys.length > 0 && isPushToTalk(bind.action));
+}

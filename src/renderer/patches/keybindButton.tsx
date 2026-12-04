@@ -5,7 +5,11 @@
  */
 
 import { Button, ErrorBoundary } from "@vencord/types/components";
-import { openKeybindsModal } from "renderer/globalShortcuts/ShortcutSettings";
+import {
+    hasGlobalPushToTalk,
+    KEYBINDS_STATUS_CHANGED,
+    openKeybindsModal
+} from "renderer/globalShortcuts/ShortcutSettings";
 
 import { addPatch } from "./shared";
 
@@ -17,6 +21,23 @@ addPatch({
                 match: /:(.{0,10}jsx.{0,50}message:.{0,100}#{intl::KEYBIND_IN_BROSWER_NOTICE})/,
                 replace: ":true?$self.renderKeybindsButton():$1"
             }
+        },
+        {
+            find: "PTT_NO_KEYBIND_WARNING]:{predicate:",
+            replacement: [
+                {
+                    match: /(PTT_NO_KEYBIND_WARNING\]:\{predicate:\(\)=>)/,
+                    replace: "$1!$self.hasGlobalPushToTalk()&&"
+                },
+                {
+                    match: /\(0,\i\.openUserSettings\)\(\i\.\i\.VOICE_PUSH_TO_TALK_KEYBIND_SETTING\)/,
+                    replace: "$self.openKeybindsModal()"
+                },
+                {
+                    match: /(WINDOW_FOCUS:)(\i)(,INSTANT_INVITE_CREATE:)/,
+                    replace: `$1$2,${KEYBINDS_STATUS_CHANGED}:$2$3`
+                }
+            ]
         },
         // Push to talk in Voice & Video settings
         {
@@ -46,6 +67,8 @@ addPatch({
         }
     ],
 
+    hasGlobalPushToTalk,
+    openKeybindsModal,
     renderKeybindsButton: ErrorBoundary.wrap(
         () => <Button onClick={() => openKeybindsModal()}>Configure Global Keybinds</Button>,
         { noop: true }
