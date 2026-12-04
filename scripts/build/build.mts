@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { copyFile, rm } from "fs/promises";
+import { execFile } from "child_process";
+import { copyFile, mkdtemp, rename, rm } from "fs/promises";
+import { dirname, join } from "path";
+import { promisify } from "util";
 
 import { BuildContext, BuildOptions, context, Plugin } from "esbuild";
 
@@ -127,11 +130,53 @@ async function copyLibVesktop() {
     }
 }
 
+async function buildMacScreenCapture() {
+    if (process.platform !== "darwin") return;
+    const stage = await mkdtemp("static/dist/mac-capture-");
+    const output = join(stage, "mac-screen-capture.node");
+    try {
+        await promisify(execFile)("xcrun", [
+            "clang++",
+            "-std=c++17",
+            "-fobjc-arc",
+            "-bundle",
+            "-undefined",
+            "dynamic_lookup",
+            "-arch",
+            "arm64",
+            "-arch",
+            "x86_64",
+            "-mmacosx-version-min=14.2",
+            "-I",
+            join(dirname(process.execPath), "../include/node"),
+            "-framework",
+            "ScreenCaptureKit",
+            "-framework",
+            "Foundation",
+            "-framework",
+            "CoreMedia",
+            "-framework",
+            "CoreVideo",
+            "-framework",
+            "CoreGraphics",
+            "-framework",
+            "IOSurface",
+            "packages/mac-screen-capture/capture.mm",
+            "-o",
+            output
+        ]);
+        await rename(output, "static/dist/mac-screen-capture.node");
+    } finally {
+        await rm(stage, { recursive: true, force: true });
+    }
+}
+
 await Promise.all([
     copyVenmic(),
     copyLibVesktop(),
     copyGameDetection(),
     copyUiohook(),
+    buildMacScreenCapture(),
     createContext({
         ...NodeCommonOpts,
         entryPoints: ["src/main/index.ts"],

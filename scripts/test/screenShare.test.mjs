@@ -14,10 +14,12 @@ import { transformSync } from "esbuild";
 const source = readFileSync(new URL("../../src/main/screenShare.ts", import.meta.url), "utf8");
 const { code } = transformSync(source, { format: "cjs", loader: "ts" });
 
-async function share(platform, version, id, audio = true) {
+async function share(platform, version, id, audio = true, cursorless) {
     const module = { exports: {} };
     const source = { id, name: "Test source", thumbnail: { toDataURL: () => "" } };
+    const frame = { top: { url: "https://discord.com" } };
     let requestHandler;
+    let grants = 0;
     runInNewContext(code, {
         module,
         process: { platform, getSystemVersion: () => version },
@@ -38,8 +40,19 @@ async function share(platform, version, id, audio = true) {
                     return { IpcCommands: {}, IpcEvents: {} };
                 case "./constants":
                     return { IS_WAYLAND: false };
+                case "./cursorlessCapture":
+                    return {
+                        registerCursorlessCaptureHandlers() {},
+                        grantCursorlessCapture(actualFrame, actualSource, ticket) {
+                            grants++;
+                            assert.equal(actualFrame, frame);
+                            assert.equal(actualSource, source);
+                            assert.equal(ticket, cursorless.ticket);
+                            return cursorless.granted;
+                        }
+                    };
                 case "./ipcCommands":
-                    return { sendRendererCommand: async () => ({ id, audio }) };
+                    return { sendRendererCommand: async () => ({ id, audio, cursorlessTicket: cursorless?.ticket }) };
                 case "./utils/ipcWrappers":
                     return { handle() {} };
                 case "./utils/isDiscordUrl":
@@ -52,10 +65,13 @@ async function share(platform, version, id, audio = true) {
 
     module.exports.registerScreenShareHandler();
     const responses = [];
-    await requestHandler({ frame: { top: { url: "https://discord.com" } }, audioRequested: audio }, streams =>
-        responses.push(streams)
-    );
+    await requestHandler({ frame, audioRequested: audio }, streams => responses.push(streams));
     assert.equal(responses.length, 1);
+    assert.equal(grants, cursorless ? 1 : 0);
+    if (cursorless && !cursorless.granted) {
+        assert.equal(responses[0], null);
+        return;
+    }
     assert.equal(responses[0].video, source);
     return responses[0].audio;
 }
@@ -77,4 +93,17 @@ test("Windows and Linux keep their existing screen share audio selection", async
     assert.equal(await share("win32", "10.0.19044", "screen:0:0"), "loopback");
     assert.equal(await share("win32", "10.0.19045", "screen:0:0", false), undefined);
     assert.equal(await share("linux", "6.12.0", "screen:0:0"), undefined);
+});
+
+test("cursorless capture is authorized for the selected source or the share is refused", async () => {
+    for (const id of ["screen:1:0", "window:1:0"]) {
+        for (const audio of [true, false]) {
+            const ticket = "1cc0c9a6-554e-4c7a-b120-844373a903c3";
+            assert.equal(
+                await share("darwin", "14.2.0", id, audio, { ticket, granted: true }),
+                audio ? "loopbackWithoutChrome" : undefined
+            );
+            await share("darwin", "14.2.0", id, audio, { ticket, granted: false });
+        }
+    }
 });

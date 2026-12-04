@@ -11,6 +11,7 @@ import type { StreamPick } from "renderer/components/ScreenSharePicker";
 import { IpcCommands, IpcEvents } from "shared/IpcEvents";
 
 import { IS_WAYLAND } from "./constants";
+import { grantCursorlessCapture, registerCursorlessCaptureHandlers } from "./cursorlessCapture";
 import { sendRendererCommand } from "./ipcCommands";
 import { handle } from "./utils/ipcWrappers";
 import { isDiscordUrl } from "./utils/isDiscordUrl";
@@ -29,6 +30,7 @@ const supportsMacLoopbackAudio = (() => {
 let pickerSourceIds = new Set<string>();
 
 export function registerScreenShareHandler() {
+    registerCursorlessCaptureHandlers();
     handle(IpcEvents.CAPTURER_GET_LARGE_THUMBNAIL, async (_, id: string) => {
         if (!pickerSourceIds.has(id)) return;
 
@@ -98,6 +100,12 @@ export function registerScreenShareHandler() {
 
         const source = sources.find(s => s.id === choice.id);
         if (!source) return callback(null);
+        if (
+            choice.cursorlessTicket !== undefined &&
+            !grantCursorlessCapture(request.frame, source, choice.cursorlessTicket)
+        ) {
+            return callback(null);
+        }
 
         const streams: Streams = {
             video: source

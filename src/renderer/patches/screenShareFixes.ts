@@ -7,6 +7,7 @@
 import { Logger } from "@vencord/types/utils";
 import { FluxDispatcher } from "@vencord/types/webpack/common";
 import { currentSettings } from "renderer/components/ScreenSharePicker";
+import { configureCursorlessTrack, replaceCursorlessVideo } from "renderer/cursorlessCapture";
 import { State } from "renderer/settings";
 import { isLinux } from "renderer/utils";
 
@@ -159,7 +160,8 @@ addPatch({
                 if (!track) continue;
 
                 try {
-                    await track.applyConstraints(getTrackConstraints(quality.resolution, quality.frameRate));
+                    await (configureCursorlessTrack(track, quality.resolution, quality.frameRate) ??
+                        track.applyConstraints(getTrackConstraints(quality.resolution, quality.frameRate)));
                     applyStreamQuality(conn, track);
                     conn.updateVideoQuality();
                     conn.handleVideo(conn.input.getVideoStreamId());
@@ -189,6 +191,8 @@ navigator.mediaDevices.getDisplayMedia = async function (opts) {
     const stream = await originalGetDisplayMedia.call(this, opts);
     const { resolution, frameRate } = getStreamQuality();
     const track = stream.getVideoTracks()[0];
+    const ticket = currentSettings?.cursorlessTicket;
+    const source = ticket && track.getSettings();
 
     if (currentSettings?.contentHint) track.contentHint = currentSettings.contentHint;
 
@@ -197,6 +201,7 @@ navigator.mediaDevices.getDisplayMedia = async function (opts) {
     } catch (e) {
         logger.error("Failed to apply constraints", e);
     }
+    if (ticket && source) await replaceCursorlessVideo(stream, track, source, ticket, resolution, frameRate);
 
     FluxDispatcher.dispatch({
         type: "STREAM_UPDATE_SETTINGS",
