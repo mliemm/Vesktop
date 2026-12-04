@@ -17,6 +17,13 @@ import { isDiscordUrl } from "./utils/isDiscordUrl";
 
 const supportsLoopbackWithoutChrome = process.platform === "win32" && Number(release().split(".").pop()) >= 19045;
 
+// Electron captures system audio through Core Audio Taps on macOS 14.2 and later
+const supportsMacLoopbackAudio = (() => {
+    if (process.platform !== "darwin") return false;
+    const [major, minor] = process.getSystemVersion().split(".").map(Number);
+    return major > 14 || (major === 14 && minor >= 2);
+})();
+
 // Sources shown in the currently open picker. Only serve thumbnails for these,
 // otherwise the renderer could silently take screenshots of any window or screen
 let pickerSourceIds = new Set<string>();
@@ -95,9 +102,13 @@ export function registerScreenShareHandler() {
         const streams: Streams = {
             video: source
         };
-        if (choice.audio && process.platform === "win32") {
-            // @ts-expect-error loopbackWithoutChrome is real but not documented
-            streams.audio = supportsLoopbackWithoutChrome ? "loopbackWithoutChrome" : "loopback";
+        if (choice.audio && (process.platform === "win32" || supportsMacLoopbackAudio)) {
+            if (process.platform === "darwin") {
+                streams.audio = "loopback";
+            } else {
+                // @ts-expect-error loopbackWithoutChrome is real but not documented
+                streams.audio = supportsLoopbackWithoutChrome ? "loopbackWithoutChrome" : "loopback";
+            }
         }
 
         callback(streams);
