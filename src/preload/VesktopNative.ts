@@ -5,6 +5,7 @@
  */
 
 import type { Node } from "@vencord/venmic";
+import { sharedTexture } from "electron";
 import { ipcRenderer } from "electron/renderer";
 import type { IpcMessage, IpcResponse } from "main/ipcCommands";
 import type { Settings } from "shared/settings";
@@ -26,6 +27,23 @@ let onDevtoolsClose = () => {};
 
 ipcRenderer.on(IpcEvents.DEVTOOLS_OPENED, () => onDevtoolsOpen());
 ipcRenderer.on(IpcEvents.DEVTOOLS_CLOSED, () => onDevtoolsClose());
+
+if (process.platform === "darwin" && location.protocol === "https:") {
+    sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, ticket: string) => {
+        let frame: VideoFrame | undefined;
+        try {
+            const video = importedSharedTexture.getVideoFrame();
+            frame = video;
+            window.postMessage({ type: "vesktop-cursorless-frame", ticket, frame: video }, location.origin, [video]);
+        } finally {
+            frame?.close();
+            importedSharedTexture.release();
+        }
+    });
+    ipcRenderer.on(IpcEvents.CAPTURER_CURSORLESS_ENDED, (_, ticket: string, reason: string) => {
+        window.postMessage({ type: "vesktop-cursorless-ended", ticket, reason }, location.origin);
+    });
+}
 
 export const VesktopNative = {
     app: {
@@ -83,7 +101,13 @@ export const VesktopNative = {
         }
     },
     capturer: {
-        getLargeThumbnail: (id: string) => invoke<string>(IpcEvents.CAPTURER_GET_LARGE_THUMBNAIL, id)
+        getLargeThumbnail: (id: string) => invoke<string>(IpcEvents.CAPTURER_GET_LARGE_THUMBNAIL, id),
+        supportsCursorless: () => sendSync<boolean>(IpcEvents.CAPTURER_SUPPORTS_CURSORLESS),
+        startCursorless: (ticket: string, size: { width: number; height: number; fps: number }) =>
+            invoke<void>(IpcEvents.CAPTURER_START_CURSORLESS, ticket, size),
+        configureCursorless: (ticket: string, size: { width: number; height: number; fps: number }) =>
+            invoke<void>(IpcEvents.CAPTURER_CONFIGURE_CURSORLESS, ticket, size),
+        stopCursorless: (ticket: string) => invoke<void>(IpcEvents.CAPTURER_STOP_CURSORLESS, ticket)
     },
     /** only available on Linux. */
     virtmic: {
