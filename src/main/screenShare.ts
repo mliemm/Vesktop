@@ -103,12 +103,9 @@ export function registerScreenShareHandler() {
             video: source
         };
         if (choice.audio && (process.platform === "win32" || supportsMacLoopbackAudio)) {
-            if (process.platform === "darwin") {
-                streams.audio = "loopback";
-            } else {
-                // @ts-expect-error loopbackWithoutChrome is real but not documented
-                streams.audio = supportsLoopbackWithoutChrome ? "loopbackWithoutChrome" : "loopback";
-            }
+            // @ts-expect-error Electron accepts loopbackWithoutChrome, but its types omit it.
+            streams.audio =
+                supportsMacLoopbackAudio || supportsLoopbackWithoutChrome ? "loopbackWithoutChrome" : "loopback";
         }
 
         callback(streams);
