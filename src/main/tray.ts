@@ -13,9 +13,8 @@ import { AppEvents } from "./events";
 import { Settings } from "./settings";
 import { resolveAssetPath } from "./userAssets";
 import { clearData } from "./utils/clearData";
-import { relaunch } from "./utils/relaunch";
+import { relaunch, relaunchAfterRepair } from "./utils/relaunch";
 import { showWindow } from "./utils/showWindow";
-import { downloadVencordFiles } from "./utils/vencordLoader";
 
 let tray: Tray | undefined;
 let trayVariant: "tray" | "trayUnread" = "tray";
@@ -78,10 +77,7 @@ export async function initTray(win: BrowserWindow, setIsQuitting: (val: boolean)
         },
         {
             label: "Repair Vencord",
-            async click() {
-                await downloadVencordFiles();
-                relaunch();
-            }
+            click: relaunchAfterRepair
         },
         {
             label: "Reset Vesktop",

@@ -11,6 +11,7 @@ import {
     BrowserWindow,
     BrowserWindowConstructorOptions,
     dialog,
+    ipcMain,
     Menu,
     MenuItemConstructorOptions,
     MessageBoxOptions,
@@ -35,13 +36,14 @@ import { Settings, State, VencordSettings } from "./settings";
 import { createSplashWindow, getSplashWindow, updateSplashMessage } from "./splash";
 import { destroyTray, initTray } from "./tray";
 import { clearData } from "./utils/clearData";
+import { handle } from "./utils/ipcWrappers";
 import { isDiscordUrl } from "./utils/isDiscordUrl";
 import { handleExternalUrl, makeLinksOpenExternally } from "./utils/makeLinksOpenExternally";
-import { relaunch } from "./utils/relaunch";
+import { relaunch, relaunchAfterRepair } from "./utils/relaunch";
 import { showWindow } from "./utils/showWindow";
 import { applyDeckKeyboardFix, askToApplySteamLayout, isDeckGameMode } from "./utils/steamOS";
-import { downloadVencordFiles, isValidVencordInstall } from "./utils/vencordLoader";
-import { VENCORD_FILES_DIR } from "./vencordFilesDir";
+import { downloadVencordFiles, getInstalledVencordDir, isValidVencordInstall } from "./utils/vencordLoader";
+import { IS_CUSTOM_VENCORD_DIR, VENCORD_FILES_DIR } from "./vencordFilesDir";
 
 let isQuitting = false;
 
@@ -88,10 +90,7 @@ function initMenuBar(win: BrowserWindow) {
         },
         {
             label: "Force Update Vencord",
-            async click() {
-                await downloadVencordFiles();
-                relaunch();
-            },
+            click: relaunchAfterRepair,
             toolTip: "Vesktop will automatically restart after this operation"
         },
         {
@@ -462,7 +461,24 @@ function createMainWindow() {
     return win;
 }
 
-const runVencordMain = once(() => require(join(VENCORD_FILES_DIR, "vencordDesktopMain.js")));
+export let vencordRuntimeDir = VENCORD_FILES_DIR;
+const runVencordMain = once((dir: string) => {
+    vencordRuntimeDir = dir;
+    require(join(dir, "vencordDesktopMain.js"));
+
+    if (!IS_CUSTOM_VENCORD_DIR) {
+        // The standalone Vencord updater otherwise writes directly into the running release.
+        ipcMain.removeHandler(IpcEvents.APPLY_VENCORD_UPDATE);
+        handle(IpcEvents.APPLY_VENCORD_UPDATE, async () => {
+            try {
+                await downloadVencordFiles();
+                return { ok: true, value: true };
+            } catch (error) {
+                return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } };
+            }
+        });
+    }
+});
 
 // discord://-/channels/@me -> /channels/@me
 function getDeepLinkPath(uri: string | undefined) {
@@ -535,7 +551,7 @@ export async function showStartupError(error: unknown) {
 
     if (response === StartupErrorChoice.Repair) {
         updateSplashMessage("Repairing Vencord...");
-        downloadVencordFiles().then(relaunch, showStartupError);
+        relaunchAfterRepair().catch(showStartupError);
     }
 }
 
@@ -551,12 +567,13 @@ export async function createWindows() {
     }
 
     try {
-        if (!(await isValidVencordInstall(VENCORD_FILES_DIR))) {
+        let dir = await getInstalledVencordDir();
+        if (!(await isValidVencordInstall(dir))) {
             updateSplashMessage("Downloading Vencord...");
-            await downloadVencordFiles();
+            dir = await downloadVencordFiles();
         }
 
-        runVencordMain();
+        runVencordMain(dir);
 
         mainWin = createMainWindow();
     } catch (err) {

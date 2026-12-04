@@ -12,26 +12,25 @@ function fixKeyframeHeaders(frame) {
     }
 
     const bytes = new Uint8Array(frame.data);
-    const offsets = [];
     // Affected VA-API encoders emit the IDR slice before its SPS and PPS.
     const expectedTypes = [5, 7, 8];
-    for (let i = 0; i + 3 < bytes.length; i++) {
-        if (bytes[i] !== 0 || bytes[i + 1] !== 0 || bytes[i + 2] !== 1) {
-            continue;
+    let matched = 0;
+    let sps = 0;
+    for (let end = 2; end < bytes.length;) {
+        const byte = bytes[end];
+        if (byte === 1 && bytes[end - 1] === 0 && bytes[end - 2] === 0) {
+            if (end + 1 === bytes.length) return;
+            const start = end - (end >= 3 && bytes[end - 3] === 0 ? 3 : 2);
+            const type = bytes[end + 1] & 0x1f;
+            if (type !== expectedTypes[matched] || (matched === 0 && start !== 0)) return;
+            if (matched === 1) sps = start;
+            matched++;
         }
-        const start = i > 0 && bytes[i - 1] === 0 ? i - 1 : i;
-        const type = bytes[i + 3] & 0x1f;
-        if (type !== expectedTypes[offsets.length] || (offsets.length === 0 && start !== 0)) {
-            return;
-        }
-        offsets.push(start);
-        i += 2;
+        // A nonzero byte cannot be in either zero slot of 00 00 01.
+        end += byte === 0 ? 1 : 3;
     }
-    if (offsets.length !== expectedTypes.length) {
-        return;
-    }
+    if (matched !== expectedTypes.length) return;
 
-    const sps = offsets[1];
     const ordered = new Uint8Array(bytes.length);
     ordered.set(bytes.subarray(sps));
     ordered.set(bytes.subarray(0, sps), bytes.length - sps);

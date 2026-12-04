@@ -5,81 +5,136 @@
  */
 
 import { mkdirSync } from "fs";
-import { access, constants as FsConstants, rename, writeFile } from "fs/promises";
-import { join } from "path";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "fs/promises";
+import { basename, join } from "path";
 
-import { VENCORD_FILES_DIR } from "main/vencordFilesDir";
+import { IS_CUSTOM_VENCORD_DIR, VENCORD_FILES_DIR } from "main/vencordFilesDir";
 
 import { USER_AGENT } from "../constants";
 import { downloadFile, fetchie } from "./http";
 
-const API_BASE = "https://api.github.com";
-
-export const FILES_TO_DOWNLOAD = [
+const FILES_TO_DOWNLOAD = [
     "vencordDesktopMain.js",
     "vencordDesktopPreload.js",
     "vencordDesktopRenderer.js",
     "vencordDesktopRenderer.css"
 ];
 
-export interface ReleaseData {
+interface ReleaseAsset {
     name: string;
-    tag_name: string;
-    html_url: string;
-    assets: Array<{
-        name: string;
-        browser_download_url: string;
-    }>;
+    browser_download_url: string;
 }
 
-export async function githubGet(endpoint: string) {
-    const opts: RequestInit = {
-        headers: {
-            Accept: "application/vnd.github+json",
-            "User-Agent": USER_AGENT
+function isVencordAsset(asset: unknown): asset is ReleaseAsset {
+    if (typeof asset !== "object" || asset === null || !("name" in asset) || !("browser_download_url" in asset)) {
+        return false;
+    }
+    const { name, browser_download_url } = asset;
+    return (
+        typeof name === "string" &&
+        !/[\\/]/.test(name) &&
+        typeof browser_download_url === "string" &&
+        browser_download_url.length > 0 &&
+        FILES_TO_DOWNLOAD.some(file => name.startsWith(file))
+    );
+}
+
+const currentRelease = join(VENCORD_FILES_DIR, "current");
+let activeDownload: Promise<string> | undefined;
+
+export async function getInstalledVencordDir() {
+    if (IS_CUSTOM_VENCORD_DIR) return VENCORD_FILES_DIR;
+
+    try {
+        const release = await readFile(currentRelease, "utf8");
+        if (!/^release-[a-zA-Z0-9]+$/.test(release)) throw new Error("Invalid Vencord release pointer");
+        return join(VENCORD_FILES_DIR, release);
+    } catch (error) {
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+            return VENCORD_FILES_DIR;
         }
-    };
-
-    if (process.env.GITHUB_TOKEN) (opts.headers! as any).Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-
-    return fetchie(API_BASE + endpoint, opts, { retryOnNetworkError: true });
+        throw error;
+    }
 }
 
-export async function downloadVencordFiles() {
-    const release = await githubGet("/repos/Vendicated/Vencord/releases/latest");
+export function downloadVencordFiles() {
+    return (activeDownload ??= installVencord().finally(() => {
+        activeDownload = undefined;
+    }));
+}
 
-    const { assets }: ReleaseData = await release.json();
-    const files = assets.filter(({ name }) => FILES_TO_DOWNLOAD.some(f => name.startsWith(f)));
+async function installVencord() {
+    const headers: Record<string, string> = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": USER_AGENT
+    };
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+
+    const response = await fetchie(
+        "https://api.github.com/repos/Vendicated/Vencord/releases/latest",
+        { headers },
+        {
+            retryOnNetworkError: true
+        }
+    );
+    const release: unknown = await response.json();
+    if (typeof release !== "object" || release === null || !("assets" in release) || !Array.isArray(release.assets)) {
+        throw new Error("Vencord release did not contain an asset list");
+    }
+
+    const files = release.assets.filter(isVencordAsset);
+    const missing = FILES_TO_DOWNLOAD.filter(name => !files.some(asset => asset.name === name));
+    if (missing.length) throw new Error(`Vencord release is missing required files: ${missing.join(", ")}`);
+    if (new Set(files.map(asset => asset.name)).size !== files.length)
+        throw new Error("Duplicate Vencord release asset");
 
     mkdirSync(VENCORD_FILES_DIR, { recursive: true });
 
-    // Download to temp files and only move them into place once all succeeded,
-    // so an interrupted download can't leave a broken install behind
-    const results = await Promise.allSettled(
-        files.map(({ name, browser_download_url }) =>
-            downloadFile(
-                browser_download_url,
-                join(VENCORD_FILES_DIR, name + ".tmp"),
-                {},
-                { retryOnNetworkError: true }
-            )
-        )
-    );
-    const failed = results.find(r => r.status === "rejected");
-    if (failed) throw failed.reason;
+    if (!IS_CUSTOM_VENCORD_DIR) {
+        const dir = await mkdtemp(join(VENCORD_FILES_DIR, "release-"));
+        try {
+            await downloadAssets(files, dir, "");
+            await writeFile(join(dir, "package.json"), "{}");
+            const pointer = join(dir, "current.tmp");
+            await writeFile(pointer, basename(dir));
+            await rename(pointer, currentRelease);
+            return dir;
+        } catch (error) {
+            await rm(dir, { force: true, recursive: true }).catch(console.error);
+            throw error;
+        }
+    }
 
-    await Promise.all(
+    await downloadAssets(files, VENCORD_FILES_DIR, ".tmp");
+    await finishFileOperations(
         files.map(({ name }) => rename(join(VENCORD_FILES_DIR, name + ".tmp"), join(VENCORD_FILES_DIR, name)))
     );
     await writeFile(join(VENCORD_FILES_DIR, "package.json"), "{}");
+    return VENCORD_FILES_DIR;
 }
 
-const existsAsync = (path: string) =>
-    access(path, FsConstants.F_OK)
-        .then(() => true)
-        .catch(() => false);
+async function downloadAssets(files: ReleaseAsset[], dir: string, suffix: string) {
+    await finishFileOperations(
+        files.map(({ name, browser_download_url }) =>
+            downloadFile(browser_download_url, join(dir, name + suffix), {}, { retryOnNetworkError: true })
+        )
+    );
+}
+
+async function finishFileOperations(operations: Promise<void>[]) {
+    const results = await Promise.allSettled(operations);
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+}
 
 export async function isValidVencordInstall(dir: string) {
-    const results = await Promise.all(FILES_TO_DOWNLOAD.map(f => existsAsync(join(dir, f))));
-    return !results.includes(false);
+    const files = await Promise.all(
+        FILES_TO_DOWNLOAD.map(name =>
+            stat(join(dir, name)).then(
+                info => info.isFile(),
+                () => false
+            )
+        )
+    );
+    return files.every(Boolean);
 }
