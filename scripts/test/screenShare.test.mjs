@@ -17,7 +17,7 @@ const { code } = transformSync(source, { format: "cjs", loader: "ts" });
 async function share(platform, version, id, audio = true, cursorless) {
     const module = { exports: {} };
     const source = { id, name: "Test source", thumbnail: { toDataURL: () => "" } };
-    const frame = { top: { url: "https://discord.com" } };
+    const frame = { url: "https://discord.com", parent: null };
     let requestHandler;
     let grants = 0;
     runInNewContext(code, {
@@ -55,7 +55,7 @@ async function share(platform, version, id, audio = true, cursorless) {
                     return { sendRendererCommand: async () => ({ id, audio, cursorlessTicket: cursorless?.ticket }) };
                 case "./utils/ipcWrappers":
                     return { handle() {} };
-                case "./utils/isDiscordUrl":
+                case "shared/utils/isDiscordUrl":
                     return { isDiscordUrl: url => url === "https://discord.com" };
                 default:
                     throw new Error(`Unexpected import ${name}`);
@@ -65,7 +65,9 @@ async function share(platform, version, id, audio = true, cursorless) {
 
     module.exports.registerScreenShareHandler();
     const responses = [];
-    await requestHandler({ frame, audioRequested: audio }, streams => responses.push(streams));
+    await requestHandler({ frame, securityOrigin: "https://discord.com", audioRequested: audio }, streams =>
+        responses.push(streams)
+    );
     assert.equal(responses.length, 1);
     assert.equal(grants, cursorless ? 1 : 0);
     if (cursorless && !cursorless.granted) {

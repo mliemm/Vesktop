@@ -9,10 +9,10 @@ import { join } from "path";
 import { DesktopCapturerSource, sharedTexture, WebFrameMain } from "electron";
 import { IpcEvents } from "shared/IpcEvents";
 import { STATIC_DIR } from "shared/paths";
+import { isDiscordUrl } from "shared/utils/isDiscordUrl";
 import { once } from "shared/utils/once";
 
 import { handle, handleSync } from "./utils/ipcWrappers";
-import { isDiscordUrl } from "./utils/isDiscordUrl";
 
 interface CaptureSize {
     width: number;
