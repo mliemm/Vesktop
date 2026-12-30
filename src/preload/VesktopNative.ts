@@ -22,6 +22,12 @@ ipcRenderer.on(IpcEvents.SPELLCHECK_RESULT, (_, w: string, s: string[]) => {
     spellCheckCallbacks.forEach(cb => cb(w, s));
 });
 
+const powerMonitorCallbacks = new Map<string, Set<() => void>>();
+
+ipcRenderer.on(IpcEvents.POWER_MONITOR_EVENT, (_, event: string) => {
+    powerMonitorCallbacks.get(event)?.forEach(cb => cb());
+});
+
 let onDevtoolsOpen = () => {};
 let onDevtoolsClose = () => {};
 
@@ -130,6 +136,16 @@ export const VesktopNative = {
     clipboard: {
         copyImage: (imageBuffer: Uint8Array, imageSrc: string) =>
             invoke<void>(IpcEvents.CLIPBOARD_COPY_IMAGE, imageBuffer, imageSrc)
+    },
+    // Same shape as DiscordNative.powerMonitor
+    powerMonitor: {
+        supportsIdleTime: () => sendSync<boolean>(IpcEvents.POWER_MONITOR_SUPPORTS_IDLE_TIME),
+        getSystemIdleTimeMs: () => invoke<number>(IpcEvents.POWER_MONITOR_GET_IDLE_TIME),
+        on(event: string, cb: () => void) {
+            const callbacks = powerMonitorCallbacks.get(event) ?? new Set();
+            powerMonitorCallbacks.set(event, callbacks.add(cb));
+            return () => void callbacks.delete(cb);
+        }
     },
     debug: {
         launchGpu: () => invoke<void>(IpcEvents.DEBUG_LAUNCH_GPU),
