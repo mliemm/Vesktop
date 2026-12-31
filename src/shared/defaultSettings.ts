@@ -28,7 +28,8 @@ export const DefaultVesktopSettings: Settings = {
     openLinksWithElectron: false,
     autoStartMinimized: false,
     splashPixelated: false,
-    webRTCIPHandlingPolicy: "default",
+    // WebRTC otherwise binds to VPN interfaces such as Tailscale, which stalls voice on DTLS Connecting
+    webRTCIPHandlingPolicy: "default_public_and_private_interfaces",
     appBadge: true,
     transparencyOption: "none"
 };
