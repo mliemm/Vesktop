@@ -136,7 +136,14 @@
     height: 1em;
 }
 
-.vcd-screen-picker-audio {
+/* FormSwitch renders an inline label wrapper, whose vertical margins are ignored.
+   Blockify it inside the quality section so its 20px margin separates the switch rows,
+   and drop the margin on the last row to keep the card bottom tight. */
+.vcd-screen-picker-quality-section .vc-form-switch-wrapper {
+    display: block;
+}
+
+.vcd-screen-picker-quality-section .vc-form-switch-wrapper:last-child {
     margin-bottom: 0;
 }
 

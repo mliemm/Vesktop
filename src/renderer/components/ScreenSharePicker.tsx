@@ -418,7 +418,6 @@ function StreamSettingsUi({
                                 hideBorder
                                 value={settings.audio}
                                 onChange={checked => setSettings(s => ({ ...s, audio: checked }))}
-                                className={cl("audio")}
                             />
                         )}
                         {canHideCursor && (
