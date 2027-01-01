@@ -61,6 +61,8 @@ export interface Settings {
     keyBinds?: KeyBind[];
     /** Wayland only. Whether to register our actions with the GlobalShortcuts portal */
     globalShortcutsPortal?: boolean;
+    /** Disables automatic update checks and updater prompts */
+    disableAutoUpdate?: boolean;
 }
 
 export interface State {

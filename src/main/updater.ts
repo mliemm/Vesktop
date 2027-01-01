@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { existsSync } from "fs";
 import { join } from "path";
 
 import { app, BrowserWindow, ipcMain } from "electron";
@@ -12,7 +13,7 @@ import { IpcEvents, UpdaterIpcEvents } from "shared/IpcEvents";
 import { Millis } from "shared/utils/millis";
 
 import { PORTABLE } from "./constants";
-import { State } from "./settings";
+import { Settings, State } from "./settings";
 import { handle } from "./utils/ipcWrappers";
 import { makeLinksOpenExternally } from "./utils/makeLinksOpenExternally";
 import { showWindow } from "./utils/showWindow";
@@ -20,7 +21,12 @@ import { loadView } from "./vesktopStatic";
 
 let updaterWindow: BrowserWindow | null = null;
 
+function isUpdaterDisabled() {
+    return Boolean(Settings.store.disableAutoUpdate) || !existsSync(join(process.resourcesPath, "app-update.yml"));
+}
+
 autoUpdater.on("update-available", update => {
+    if (isUpdaterDisabled()) return;
     if (State.store.updater?.ignoredVersion === update.version) return;
     if ((State.store.updater?.snoozeUntil ?? 0) > Date.now()) return;
 
@@ -37,10 +43,13 @@ autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
 autoUpdater.fullChangelog = true;
 
-const isOutdated = autoUpdater.checkForUpdates().then(res => Boolean(res?.isUpdateAvailable));
+const isOutdated = isUpdaterDisabled()
+    ? Promise.resolve(false)
+    : autoUpdater.checkForUpdates().then(res => Boolean(res?.isUpdateAvailable));
 
 handle(IpcEvents.UPDATER_IS_OUTDATED, () => isOutdated);
 handle(IpcEvents.UPDATER_OPEN, async () => {
+    if (isUpdaterDisabled()) return;
     const res = await autoUpdater.checkForUpdates();
     if (res?.isUpdateAvailable && res.updateInfo) openUpdater(res.updateInfo);
 });

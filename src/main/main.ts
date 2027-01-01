@@ -21,6 +21,7 @@ import { initSocket } from "./ipcSocket";
 import { initKeybinds, runShortcutCommand } from "./keybinds";
 import { createWindows, mainWin, openDeepLink } from "./mainWindow";
 import { registerMediaPermissionsHandler } from "./mediaPermissions";
+import { registerPowerMonitor } from "./powerMonitor";
 import { registerScreenShareHandler } from "./screenShare";
 import { Settings, State } from "./settings";
 import { setAsDefaultProtocolClient } from "./utils/setAsDefaultProtocolClient";
@@ -122,6 +123,7 @@ function init() {
 
         registerScreenShareHandler();
         registerMediaPermissionsHandler();
+        registerPowerMonitor();
         initKeybinds();
         initSocket();
 

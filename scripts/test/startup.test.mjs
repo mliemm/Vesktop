@@ -20,6 +20,7 @@ async function start({ protocol = "https:", readyState = "complete", childElemen
     const exposed = [];
     const timers = [];
     const window = new EventTarget();
+    window.top = window;
     window.setTimeout = callback => timers.push(callback);
     window.clearTimeout = () => {};
     const document = Object.assign(new EventTarget(), {
@@ -29,7 +30,7 @@ async function start({ protocol = "https:", readyState = "complete", childElemen
     const context = createContext({
         document,
         window,
-        location: { protocol },
+        location: { protocol, href: `${protocol}//discord.com/channels/@me` },
         process: {},
         console: { error() {} },
         require(name) {
@@ -43,6 +44,8 @@ async function start({ protocol = "https:", readyState = "complete", childElemen
                         },
                         webFrame: { executeJavaScript: async script => runInContext(script, context) }
                     };
+                case "shared/utils/isDiscordUrl":
+                    return { isDiscordUrl: url => typeof url === "string" && url.startsWith("https://discord.com/") };
                 case "../shared/IpcEvents":
                     return { IpcEvents: new Proxy({}, { get: (_, name) => name }) };
                 case "./VesktopNative":

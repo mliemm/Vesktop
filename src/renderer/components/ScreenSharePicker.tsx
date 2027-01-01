@@ -30,6 +30,7 @@ import {
 } from "@vencord/types/webpack/common";
 import { Node } from "@vencord/venmic";
 import type { Dispatch, SetStateAction } from "react";
+import { supportsCursorlessCapture } from "renderer/cursorlessCapture";
 import { State, useSettings, useVesktopState } from "renderer/settings";
 import { isLinux, isMac, isWindows } from "renderer/utils";
 
@@ -56,6 +57,8 @@ interface AudioItem {
 
 interface StreamSettings {
     audio: boolean;
+    hideCursor?: boolean;
+    cursorlessTicket?: string;
     contentHint?: string;
     includeSources?: AudioSources;
     excludeSources?: AudioSources;
@@ -327,6 +330,7 @@ function StreamSettingsUi({
 }) {
     const Settings = useSettings();
     const qualitySettings = State.store.screenshareQuality!;
+    const [canHideCursor] = useState(supportsCursorlessCapture);
 
     const [thumb] = useAwaiter(
         () => (skipPicker ? Promise.resolve(source.url) : VesktopNative.capturer.getLargeThumbnail(source.id)),
@@ -415,6 +419,14 @@ function StreamSettingsUi({
                                 value={settings.audio}
                                 onChange={checked => setSettings(s => ({ ...s, audio: checked }))}
                                 className={cl("audio")}
+                            />
+                        )}
+                        {canHideCursor && (
+                            <FormSwitch
+                                title="Hide Cursor"
+                                hideBorder
+                                value={settings.hideCursor ?? false}
+                                onChange={checked => setSettings(s => ({ ...s, hideCursor: checked }))}
                             />
                         )}
                     </section>
@@ -696,10 +708,13 @@ function ModalComponent({
     };
 
     function handleGoLive() {
-        currentSettings = settings;
+        currentSettings = {
+            ...settings,
+            cursorlessTicket: settings.hideCursor ? crypto.randomUUID() : undefined
+        };
         submit({
             id: selected!,
-            ...settings
+            ...currentSettings
         });
         close();
     }

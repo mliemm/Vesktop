@@ -12,21 +12,16 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 
 // Use the real hostname list so a change to it is covered here too
-const constantsSource = readFileSync(new URL("../../src/main/constants.ts", import.meta.url), "utf8");
-const hostnames = JSON.parse(constantsSource.match(/export const DISCORD_HOSTNAMES = (\[[^\]]*\])/)[1]);
+const source = readFileSync(new URL("../../src/shared/utils/isDiscordUrl.ts", import.meta.url), "utf8");
+const hostnames = JSON.parse(source.match(/const DISCORD_HOSTNAMES = (\[[^\]]*\])/)[1]);
 
-const source = readFileSync(new URL("../../src/main/utils/isDiscordUrl.ts", import.meta.url), "utf8");
 const { code } = transformSync(source, { format: "cjs", loader: "ts" });
 
 const module = { exports: {} };
 runInNewContext(code, {
     module,
     exports: module.exports,
-    URL,
-    require(name) {
-        if (name === "main/constants") return { DISCORD_HOSTNAMES: hostnames };
-        throw new Error(`Unexpected import ${name}`);
-    }
+    URL
 });
 const { isDiscordUrl } = module.exports;
 

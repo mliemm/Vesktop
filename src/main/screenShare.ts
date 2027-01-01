@@ -9,11 +9,12 @@ import { release } from "os";
 import { desktopCapturer, session, Streams } from "electron";
 import type { StreamPick } from "renderer/components/ScreenSharePicker";
 import { IpcCommands, IpcEvents } from "shared/IpcEvents";
+import { isDiscordUrl } from "shared/utils/isDiscordUrl";
 
 import { IS_WAYLAND } from "./constants";
+import { grantCursorlessCapture, registerCursorlessCaptureHandlers } from "./cursorlessCapture";
 import { sendRendererCommand } from "./ipcCommands";
 import { handle } from "./utils/ipcWrappers";
-import { isDiscordUrl } from "./utils/isDiscordUrl";
 
 const supportsLoopbackWithoutChrome = process.platform === "win32" && Number(release().split(".").pop()) >= 19045;
 
@@ -29,6 +30,7 @@ const supportsMacLoopbackAudio = (() => {
 let pickerSourceIds = new Set<string>();
 
 export function registerScreenShareHandler() {
+    registerCursorlessCaptureHandlers();
     handle(IpcEvents.CAPTURER_GET_LARGE_THUMBNAIL, async (_, id: string) => {
         if (!pickerSourceIds.has(id)) return;
 
@@ -43,8 +45,10 @@ export function registerScreenShareHandler() {
     });
 
     session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
-        // the handler applies to the whole session, so other sites (e.g. opened via openLinksWithElectron) would get our picker
-        if (!isDiscordUrl(request.frame?.top?.url)) return callback(null);
+        const { frame, securityOrigin } = request;
+        if (!frame || frame.parent || !isDiscordUrl(frame.url) || !isDiscordUrl(securityOrigin)) {
+            return callback(null);
+        }
 
         // request full resolution on wayland right away because we always only end up with one result anyway
         const width = IS_WAYLAND ? 1920 : 176;
@@ -98,17 +102,20 @@ export function registerScreenShareHandler() {
 
         const source = sources.find(s => s.id === choice.id);
         if (!source) return callback(null);
+        if (
+            choice.cursorlessTicket !== undefined &&
+            !grantCursorlessCapture(request.frame, source, choice.cursorlessTicket)
+        ) {
+            return callback(null);
+        }
 
         const streams: Streams = {
             video: source
         };
         if (choice.audio && (process.platform === "win32" || supportsMacLoopbackAudio)) {
-            if (process.platform === "darwin") {
-                streams.audio = "loopback";
-            } else {
-                // @ts-expect-error loopbackWithoutChrome is real but not documented
-                streams.audio = supportsLoopbackWithoutChrome ? "loopbackWithoutChrome" : "loopback";
-            }
+            // @ts-expect-error Electron accepts loopbackWithoutChrome, but its types omit it.
+            streams.audio =
+                supportsMacLoopbackAudio || supportsLoopbackWithoutChrome ? "loopbackWithoutChrome" : "loopback";
         }
 
         callback(streams);
